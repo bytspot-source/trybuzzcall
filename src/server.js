@@ -337,6 +337,20 @@ function textBackAllowed(phone) {
   t[phone] = new Date(now).toISOString();
   return true;
 }
+// Remembers that a text-back actually went out (sendSms ok), separately from the cooldown stamp, which is written
+// before the send. A repeat press-1 inside the cooldown can then say "already texted" only when a text really went out.
+function recordTextBackSent(phone) {
+  const s = (store.db.textBackSent = store.db.textBackSent || {}), now = Date.now(), ms = textBackCooldownMs();
+  for (const [k, v] of Object.entries(s)) if (now - Date.parse(v) >= ms) delete s[k]; // prune like db.textBacks
+  s[phone] = new Date(now).toISOString();
+  store.save();
+}
+function textBackSentRecently(phone) {
+  const ms = textBackCooldownMs();
+  if (!ms) return false;
+  const at = Date.parse((store.db.textBackSent || {})[phone]);
+  return Number.isFinite(at) && Date.now() - at < ms;
+}
 // Callers skipped only because of their area code (other NANP country, territory, or a code missing from
 // src/areaCodes.js) are counted per UTC day; the owner gets one summary per day (reportAreaSkips, at boot and daily)
 // so a new overlay or real customers from a blocked code are noticed. Only area codes are stored, never numbers.
@@ -365,25 +379,34 @@ async function reportAreaSkips(now = Date.now()) {
 }
 app.locals.reportAreaSkips = reportAreaSkips;
 // Only valid US/Canada numbers get a text-back: anonymous/restricted/blank caller IDs and international or premium
-// numbers are skipped (SMS pumping / toll fraud). Returns true when a text was sent.
+// numbers are skipped (SMS pumping / toll fraud). Returns { sent, alreadyTexted }:
+//   sent: a text-back went out now. alreadyTexted: skipped by the cooldown AND an earlier text-back to this caller
+//   went out within the cooldown. Both false: nothing went out (real failure or other skip).
 // Called ONLY after the caller pressed 1 at the voice consent prompt (/twilio/voice/consent).
 async function startTextBack(phone) {
-  if (!consent.shopName()) { console.error('[textback] skipped: the shop has no business name (no texts without it)'); return false; }
+  const none = { sent: false, alreadyTexted: false };
+  if (!consent.shopName()) { console.error('[textback] skipped: the shop has no business name (no texts without it)'); return none; }
   if (!sec.isNanp(phone)) {
     const why = sec.nanpReason(phone);
     console.log(`[textback] skipped caller id ${phone ? sec.maskPhone(String(phone).slice(0, 20)) : '(blank)'}: ${why}`);
     if (why === 'non-US/Canada NANP area code' || why === 'not a US/Canada area code') recordAreaSkip(String(phone).slice(2, 5)); // never toll-free/premium/non-geographic
-    return false;
+    return none;
   }
-  if (store.isOptedOut(phone)) { console.log(`[textback] skipped ${sec.maskPhone(phone)}: opted out`); return false; }
-  if (store.isPaused(phone)) { console.log(`[textback] skipped ${sec.maskPhone(phone)}: automated texts paused (possible opt-out)`); return false; }
-  if (!billing.access().active) { await inactiveText(phone); return false; }
-  if (!textBackAllowed(phone)) { console.log(`[textback] throttled ${sec.maskPhone(phone)} (already texted recently)`); return false; }
+  if (store.isOptedOut(phone)) { console.log(`[textback] skipped ${sec.maskPhone(phone)}: opted out`); return none; }
+  if (store.isPaused(phone)) { console.log(`[textback] skipped ${sec.maskPhone(phone)}: automated texts paused (possible opt-out)`); return none; }
+  if (!billing.access().active) { await inactiveText(phone); return none; }
+  if (!textBackAllowed(phone)) {
+    const alreadyTexted = textBackSentRecently(phone);
+    console.log(`[textback] throttled ${sec.maskPhone(phone)} (cooldown${alreadyTexted ? '; an earlier text-back went out' : '; no earlier text-back went out'})`);
+    return { sent: false, alreadyTexted };
+  }
   let lead = store.findOpenLead(phone);
   if (!lead) lead = store.createLead(phone);
   const msg = agent.firstMessage(lead);
   lead.messages.push({ dir: 'out', body: msg }); store.save();
-  return (await sendSms(phone, msg)).ok;
+  const sent = !!(await sendSms(phone, msg)).ok;
+  if (sent) recordTextBackSent(phone);
+  return { sent, alreadyTexted: false };
 }
 
 // Can this caller be offered texts at all? Non-US/Canada / anonymous caller IDs, opted-out and paused numbers, and a
@@ -401,6 +424,7 @@ async function missedCallTwiml(phone, callSid) {
   return entry.state === 'pending' ? consent.gatherTwiml(BASE, entry) : '<Hangup/>';
 }
 const consentNoTextSay = () => 'Thanks. We were not able to send a text right now. Please try calling again later. Goodbye.';
+const consentAlreadyTextedSay = () => 'Thanks. We already sent you a text. Just reply to it and we\'ll get you scheduled. Goodbye.';
 let noNameAlertedAt = new Map();
 async function noNameAlert(shopId, where) {
   const key = shopId || 'legacy';
@@ -434,6 +458,7 @@ const instantBuzzKey = (callSid) => `${shopContext.shopId() || 'legacy'}:${callS
 const validCallSid = (s) => typeof s === 'string' && /^[A-Za-z0-9]{1,80}$/.test(s);
 const MISSED_BUZZ_OUTCOMES = {
   texting: 'Pressed 1 - texting them now.',
+  already_texted: 'Pressed 1 - they already got a text a few minutes ago.',
   not_sent: 'Pressed 1 but no text went out - call them back.',
   no_optin: "Didn't opt in to texts - call them back.",
   opted_out: 'Opted out of texts - call them back.',
@@ -555,10 +580,12 @@ app.post('/twilio/voice/consent', verifyTwilio, routeTwilio(true), async (req, r
     outcomes.consent({ callSid: req.body.CallSid, from, digits: entry.digits, consented: false });
     buzzLater(missedBuzz(req.body.CallSid, from, 'no_optin')); return twiml(res, consent.goodbyeTwiml(entry.digits, entry));
   }
-  const texted = sec.isNanp(from) ? await startTextBack(from) : false;
+  const tb = sec.isNanp(from) ? await startTextBack(from) : { sent: false, alreadyTexted: false };
+  const texted = tb.sent;
+  const outcome = texted ? 'texting' : tb.alreadyTexted ? 'already_texted' : 'not_sent';
   outcomes.consent({ callSid: req.body.CallSid, from, digits: entry.digits, consented: true, texted });
-  buzzLater(missedBuzz(req.body.CallSid, from, texted ? 'texting' : 'not_sent'));
-  twiml(res, `${say(texted ? missedSay() : consentNoTextSay())}<Hangup/>`);
+  buzzLater(missedBuzz(req.body.CallSid, from, outcome));
+  twiml(res, `${say(texted ? missedSay() : tb.alreadyTexted ? consentAlreadyTextedSay() : consentNoTextSay())}<Hangup/>`);
 });
 
 // Record an opt-out durably before answering (Postgres write-through), but never hold the webhook past 5s.
