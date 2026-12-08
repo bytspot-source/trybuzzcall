@@ -103,20 +103,49 @@ test('caller hangs up during the prompt (no consent callback): fallback timer bu
   assert.ok(b[0].endsWith(`: ${PREFIX} ${p} just now. Didn't opt in to texts - call them back.`), b[0]);
 });
 
-test('pressed 1 but the text-back was throttled: buzz says no text went out', async (t) => {
+test('pressed 1 again inside the cooldown after a text went out: buzz and caller hear "already texted"', async (t) => {
   quiet(t);
   const p = num();
+  const xmls = [];
   for (const _ of [1, 2]) {
     const CallSid = callSid();
     await form('/twilio/voice', { From: p, CallSid });
-    await form('/twilio/voice/consent', { From: p, CallSid, Digits: '1' });
+    xmls.push(await (await form('/twilio/voice/consent', { From: p, CallSid, Digits: '1' })).text());
   }
   await settle();
   const b = buzzesFor(p);
   assert.equal(b.length, 2, 'one buzz per missed call (different CallSids)');
   assert.ok(b[0].endsWith('Pressed 1 - texting them now.'));
+  assert.ok(b[1].endsWith('Pressed 1 - they already got a text a few minutes ago.'), b[1]);
+  assert.doesNotMatch(b[1], /no text went out/);
+  assert.match(xmls[0], /We just texted you/);
+  assert.ok(xmls[1].includes('Thanks. We already sent you a text. Just reply to it and we&apos;ll get you scheduled. Goodbye.'), xmls[1]);
+  assert.doesNotMatch(xmls[1], /not able to send a text/);
+  assert.equal(sentTo(p).length, 1, 'caller texted once (cooldown unchanged)');
+});
+
+test('pressed 1 inside the cooldown after the earlier text-back failed: still "no text went out"', async (t) => {
+  quiet(t);
+  const sms = require('../src/sms');
+  const p = num();
+  sms.setClient({ messages: { create: async (params) => {
+    if (params.to === p) throw Object.assign(new Error('carrier rejected'), { code: 30007 });
+    return { sid: 'SM_owner_ok' };
+  } } });
+  t.after(() => sms.setClient(null));
+  const xmls = [];
+  for (const _ of [1, 2]) {
+    const CallSid = callSid();
+    await form('/twilio/voice', { From: p, CallSid });
+    xmls.push(await (await form('/twilio/voice/consent', { From: p, CallSid, Digits: '1' })).text());
+  }
+  await settle();
+  const b = buzzesFor(p);
+  assert.equal(b.length, 2);
+  assert.ok(b[0].endsWith('Pressed 1 but no text went out - call them back.'), b[0]);
   assert.ok(b[1].endsWith('Pressed 1 but no text went out - call them back.'), b[1]);
-  assert.equal(sentTo(p).length, 1, 'caller texted once (cooldown)');
+  assert.doesNotMatch(b.join('\n'), /already got a text/);
+  assert.match(xmls[1], /Thanks\. We were not able to send a text right now\. Please try calling again later\. Goodbye\./);
 });
 
 test('opted-out caller: no prompt, instant buzz right away says opted out; caller gets nothing', async (t) => {
