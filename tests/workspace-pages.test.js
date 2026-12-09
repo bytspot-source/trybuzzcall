@@ -206,12 +206,14 @@ test('private invitation shows an escaped one-use code in text only and never cl
 test('vendor settings posts only allowed settings and leaves phone routing read-only', () => {
   const values = { BUSINESS_NAME: 'Updated business', BUSINESS_CITY: 'Atlanta, GA', BUSINESS_ADDRESS: '12 Peach St, Atlanta, GA', BUSINESS_TZ: 'America/New_York',
     BUSINESS_DAYS: '1,2,3,4,5', BUSINESS_HOURS: '09:00-17:00', SERVICES: 'Visit:60', BOOKING_ENABLED: '1', DEPOSIT_ENABLED: '0',
-    DEPOSIT_AMOUNT: '25', SLOT_MINUTES: '60', HOLD_MINUTES: '15', BOOKING_LEAD_MINUTES: '30', BOOKING_LINK: 'https://booking.example.test',
+    DEPOSIT_AMOUNT: '25', SLOT_MINUTES: '60', HOLD_MINUTES: '15', BOOKING_LEAD_MINUTES: '30', BOOKING_LINK: 'https://booking.example.test', ASK_SERVICE_ADDRESS: '',
     OWNER_PHONE: '+14045550102', FORWARD_TO_PHONE: '+14045550103', STRIPE_SECRET_KEY: 'INTERNAL_MARKER', PRICE_MONTHLY: 'INTERNAL_MARKER' };
   const html = pages.settings({ shop, values, error: { field: 'BUSINESS_CITY', message: 'Check the city.' } });
   const settings = form(html, '/vendor/settings');
   const names = [...settings.matchAll(/name="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(names.sort(), [...Object.keys(values).filter(name => !['OWNER_PHONE', 'FORWARD_TO_PHONE', 'STRIPE_SECRET_KEY', 'PRICE_MONTHLY'].includes(name)), 'BUSINESS_TYPE', 'BUSINESS_TRADE_LABEL'].sort());
+  assert.match(html, /<select[^>]+name="ASK_SERVICE_ADDRESS"[^>]*><option value="" selected>Default for my business type<\/option><option value="1">Yes, ask for the address<\/option><option value="0">No, never ask<\/option>/);
+  assert.match(pages.settings({ shop, values: { ...values, ASK_SERVICE_ADDRESS: '0' } }), /<option value="0" selected>No, never ask/);
   assert.match(html, /name="OWNER_PHONE"[^>]+readonly disabled/);
   assert.match(html, /name="FORWARD_TO_PHONE"[^>]+readonly disabled/);
   assert.match(html, /name="BUSINESS_CITY"[^>]+aria-invalid="true"/);

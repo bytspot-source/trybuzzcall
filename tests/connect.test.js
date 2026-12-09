@@ -79,7 +79,7 @@ const signed = (event, secret) => {
 };
 const sms = (from, Body) => req('/twilio/sms', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ From: from, Body }).toString() });
 async function textToBooking(phone) {
-  await sms(phone, 'Pat'); await sms(phone, 'leaky pipe'); await sms(phone, '1');
+  await sms(phone, 'Pat'); await sms(phone, 'leaky pipe'); await sms(phone, '12 Peach St, Atlanta 30303'); await sms(phone, '1');
   return store.db.bookings.find((b) => b.phone === phone);
 }
 const quiet = (t) => { const o = console.error, l = console.log; console.error = () => {}; console.log = () => {}; t.after(() => { console.error = o; console.log = l; }); };

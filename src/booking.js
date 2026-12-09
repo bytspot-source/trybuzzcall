@@ -32,6 +32,9 @@ function parseServices(str) {
     return { name, minutes: Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : 120 };
   }).filter((s) => s.name);
 }
+// Ask callers for the service address? Per-shop ASK_SERVICE_ADDRESS (1 / 0) wins; blank = the trade's default (trades.js
+// `address`: on for trades that go to the customer, off for shop-location trades).
+const askAddress = () => { const v = String(env.ASK_SERVICE_ADDRESS ?? '').trim(); return v !== '' ? on(v) : !!trade().address; };
 const num = (v, d) => (String(v ?? '').trim() !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
 const cfg = () => {
   const t = trade(), appts = t.flow === 'appointments';
@@ -40,7 +43,7 @@ const cfg = () => {
   const slotMin = Number(env.SLOT_MINUTES || (appts ? 120 : t.slotMinutes || 120));
   return {
     vertical: vertical(), braiders: t.key === 'braiders', appointments: appts, flow: t.flow, trade: t.key, tradeLabel: t.label,
-    booking: on(env.BOOKING_ENABLED), deposit: on(env.DEPOSIT_ENABLED),
+    booking: on(env.BOOKING_ENABLED), deposit: on(env.DEPOSIT_ENABLED), askAddress: askAddress(),
     slotMin, open: hm(o), close: hm(c),
     // Start-time grid: jobs = SLOT_MINUTES blocks; appointments = SLOT_STEP_MINUTES (trade default, else 60) start times.
     stepMin: appts ? Number(env.SLOT_STEP_MINUTES || t.step || 60) : slotMin,
@@ -115,6 +118,7 @@ function hold(lead, slot) {
   const amount = mustPay ? (c.amount > 0 ? c.amount : 1) : (c.deposit ? c.amount : 0);
   const b = { id: crypto.randomBytes(6).toString('hex'), leadId: lead.id, phone: lead.phone, name: lead.name, need: lead.need,
     ...(lead.email ? { email: lead.email } : {}),
+    ...(lead.address ? { address: lead.address } : {}),
     ...(lead.service ? { service: lead.service, details: lead.details || null } : {}),
     slotStart: slot.start, slotEnd: end, slotLabel: slot.label, status: (c.deposit || mustPay) ? 'held' : 'confirmed', paid: false,
     amount, requirePrepay: mustPay || undefined, holdExpiresAt: new Date(Date.now() + c.holdMin * 60000).toISOString(),

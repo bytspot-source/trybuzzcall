@@ -346,7 +346,7 @@ test('Twilio retry: a duplicate MessageSid is handled once (STOP confirmation, c
   assert.equal(ownerAbout(p), ownerBase + 1, 'one owner notice');
   const q = num(); await call(q);
   const lead = store.findOpenLead(q), qOwnerBase = ownerAbout(q);
-  for (const Body of ['Dana', 'leaking pipe under the sink', 'tomorrow after 4pm']) {
+  for (const Body of ['Dana', 'leaking pipe under the sink', '12 Peach St, Atlanta 30303', 'tomorrow after 4pm']) {
     const msg = { From: q, Body, MessageSid: msgSid() };
     const sent = sentTo(q).length, owner = ownerAbout(q), inbound = lead.messages.filter((m) => m.dir === 'in').length;
     await form('/twilio/sms', msg);
