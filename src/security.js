@@ -70,6 +70,12 @@ function rateLimit({ windowMs, max, message = 'Too many requests, please try aga
 }
 
 // "+14705550123" -> "+1******0123" (keeps the last 4 digits); applied to every E.164-looking number in a string.
+// Service addresses (customer homes) are masked in plain logs like phone numbers are: only a ZIP, if there is one, survives.
+const maskAddress = (a) => { const zip = String(a ?? '').match(/\b\d{5}(?:-\d{4})?\b(?!.*\b\d{5}\b)/); return zip ? `[address masked, ${zip[0].slice(0, 5)}]` : '[address masked]'; };
+// For log lines that hold a message body: the "Address:" line of an owner text and any maps destination= value.
+const maskAddressText = (s) => String(s ?? '')
+  .replace(/(Address:[ \t]*)([^\n]*)/g, (m, label, a) => label + maskAddress(a))
+  .replace(/(destination=)[^\s&"'<>]+/g, '$1[address-masked]');
 const maskPhone = (s) => String(s ?? '').replace(/\+\d{7,15}/g, (p) => p.slice(0, 2) + '*'.repeat(Math.max(0, p.length - 6)) + p.slice(-4));
 
 // Conservative headers (helmet-equivalent subset that cannot break the inline-free static site, Stripe redirects or admin).
@@ -162,4 +168,4 @@ function adminActor() {
   return name ? `admin:${name.slice(0, 80)}` : 'admin';
 }
 
-module.exports = { modeInfo, onRender, isNanp, nanpReason, PLACEHOLDER_PHONE, escapeRe, sleep, clientIp, on, num, isProduction, demoAllowed, safeEqual, limiter, rateLimit, maskPhone, securityHeaders, rateBucket, adminActor };
+module.exports = { modeInfo, onRender, isNanp, nanpReason, PLACEHOLDER_PHONE, escapeRe, sleep, clientIp, on, num, isProduction, demoAllowed, safeEqual, limiter, rateLimit, maskPhone, maskAddress, maskAddressText, securityHeaders, rateBucket, adminActor };

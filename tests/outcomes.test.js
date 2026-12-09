@@ -52,6 +52,7 @@ async function bookedCaller(p, CallSid, { name = 'Maria', need = 'water heater l
   await form('/twilio/voice/consent', { From: p, CallSid, Digits: '1' });
   await sms(p, name);
   await sms(p, need);
+  await sms(p, '12 Peach St, Atlanta 30303'); // service address step
   await sms(p, '1');
   return outcomes.get(CallSid);
 }
@@ -105,6 +106,8 @@ test('stages progress forward through conversation, slot offer, booking and depo
   await sms(p, 'Maria');
   assert.equal(outcomes.get(CallSid).result_stage, 'conversed');
   await sms(p, 'water heater leak, need someone asap');
+  assert.equal(outcomes.get(CallSid).result_stage, 'conversed', 'the service address is asked before any slot is offered');
+  await sms(p, '12 Peach St, Atlanta 30303');
   let r = outcomes.get(CallSid);
   assert.equal(r.result_stage, 'slot_offered');
   assert.equal(r.slots_offered, 3);
@@ -127,7 +130,7 @@ test('stages progress forward through conversation, slot offer, booking and depo
   const q = num(), sid2 = callSid();
   await form('/twilio/voice', { From: q, CallSid: sid2 });
   await form('/twilio/voice/consent', { From: q, CallSid: sid2, Digits: '1' });
-  await sms(q, 'Dave'); await sms(q, 'faucet replacement'); await sms(q, 'callback'); await sms(q, 'after 5pm');
+  await sms(q, 'Dave'); await sms(q, 'faucet replacement'); await sms(q, 'skip'); await sms(q, 'callback'); await sms(q, 'after 5pm');
   const r2 = outcomes.get(sid2);
   assert.equal(r2.urgency, 'normal');
   assert.equal(r2.callback_time, 'after 5pm');
@@ -291,6 +294,7 @@ test('a logging failure never breaks the voice or SMS routes', async (t) => {
   assert.equal(s.status, 200);
   await sms(p, 'clogged drain');
   assert.equal(sentTo(p).length, 3, 'text-back plus two conversation replies still sent');
+  await sms(p, '12 Peach St, Atlanta 30303');
   const booked = await sms(p, '1');
   assert.equal(booked.status, 200);
   assert.ok(sentTo(p).at(-1).includes('deposit'), 'booking still confirmed');

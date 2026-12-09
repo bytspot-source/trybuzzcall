@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const store = require('./store');
-const { maskPhone, isProduction, PLACEHOLDER_PHONE, num, on } = require('./security');
+const { maskPhone, maskAddressText, isProduction, PLACEHOLDER_PHONE, num, on } = require('./security');
 const shopContext = require('./shopContext');
 const env = require('./config').env;
 const { shopName } = require('./consent');
@@ -84,7 +84,8 @@ function writeLog(logPath, to, body, kind, result) {
   const full = !prod || on(process.env.LOG_FULL_PHONES);
   const bodies = !prod || on(process.env.SMS_LOG_BODIES);
   const line = bodies ? `[${ts}] SMS -> ${to}: ${body}` : `[${ts}] SMS -> ${to} (${kind}, ${String(body || '').length} chars): ${result}`;
-  try { fs.appendFileSync(logPath, (full ? line : maskPhone(line)) + '\n', { mode: 0o600 }); } catch (e) { console.error('sms.log write failed:', e.message); }
+  const safe = maskAddressText(line); // customer addresses are never written to the log in the clear
+  try { fs.appendFileSync(logPath, (full ? safe : maskPhone(safe)) + '\n', { mode: 0o600 }); } catch (e) { console.error('sms.log write failed:', e.message); }
 }
 
 // opts.kind: 'caller' (default; counts toward the hourly/daily caps) | 'owner' (alerts to the shop owner)

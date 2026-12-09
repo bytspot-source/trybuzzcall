@@ -19,7 +19,7 @@ const json = req => req.is('application/json') || /application\/json/i.test(req.
 const bool = value => /^(1|true|yes|on)$/i.test(String(value || ''));
 const plan = value => ['monthly','annual'].includes(value) ? value : null;
 const editable = ['BUSINESS_NAME','BUSINESS_TYPE','BUSINESS_TRADE_LABEL','BUSINESS_FLOW','BUSINESS_CITY','BUSINESS_ADDRESS','BUSINESS_TZ','BUSINESS_DAYS','BUSINESS_HOURS','SERVICES','BOOKING_ENABLED',
-  'DEPOSIT_ENABLED','DEPOSIT_AMOUNT','SLOT_MINUTES','HOLD_MINUTES','BOOKING_LEAD_MINUTES','BOOKING_LINK'];
+  'DEPOSIT_ENABLED','DEPOSIT_AMOUNT','SLOT_MINUTES','HOLD_MINUTES','BOOKING_LEAD_MINUTES','BOOKING_LINK','ASK_SERVICE_ADDRESS'];
 const SERVICE_RE = /^.{1,100}:\d+$/;
 const validServices = value => !value.split(',').some(s => !SERVICE_RE.test(s.trim()) || +s.split(':').at(-1) < 15 || +s.split(':').at(-1) > 720);
 // Business type from the shared trade catalog (src/trades.js). It selects the caller conversation (braider vs plumber...).
@@ -87,6 +87,7 @@ function validateSettings(body) {
   if (values.BUSINESS_TYPE !== undefined && values.BUSINESS_TYPE !== '') Object.assign(values, tradeValues({ businessType: values.BUSINESS_TYPE, tradeName: values.BUSINESS_TRADE_LABEL, flow: values.BUSINESS_FLOW }));
   if (values.BOOKING_LINK) { try { const url = new URL(values.BOOKING_LINK); if (url.protocol !== 'https:' || url.username || url.password) throw Error(); } catch { throw vendors.error('Booking links must use HTTPS without embedded credentials.'); } }
   for (const key of ['BOOKING_ENABLED','DEPOSIT_ENABLED']) if (values[key] !== undefined && !['0','1'].includes(values[key])) throw vendors.error('Booking and deposit settings must be on or off.');
+  if (values.ASK_SERVICE_ADDRESS !== undefined && !['','0','1'].includes(values.ASK_SERVICE_ADDRESS)) throw vendors.error('Choose whether to ask callers for the service address.');
   if (values.DEPOSIT_ENABLED === '1' && (values.BOOKING_ENABLED !== '1' || !(Number(values.DEPOSIT_AMOUNT) > 0))) throw vendors.error('Enable booking and set a positive deposit amount first.');
   return values;
 }

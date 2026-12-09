@@ -1,7 +1,9 @@
 // Conversation, by the trade's flow (src/trades.js; BUSINESS_TYPE, or legacy VERTICAL / BUSINESS_VERTICAL):
-// jobs (plumbing, HVAC, handyman, ...): name -> need -> slot (if BOOKING_ENABLED) or callback window.
+// jobs (plumbing, HVAC, handyman, ...): name -> need -> service address -> slot (if BOOKING_ENABLED) or callback window.
 // appointments (braiders, nails, barbers, pet groomers, ...): name -> service from SERVICES menu (+ notes) -> preferred day
 // -> start time or callback.
+// Service address (trades that go to the customer: trades.js `address`, per shop ASK_SERVICE_ADDRESS): asked once, right
+// after the need and before any slot, so the hold/deposit steps are untouched. SKIP, or any reply after one re-ask, moves on.
 // Intake questions and wrap-ups are deterministic; the optional polish helper is not used for state-critical turns.
 // Shop config reads go through config.env (override > env).
 const env = require('./config').env;
@@ -193,7 +195,21 @@ function retry(lead, question) {
   lead.step = 'window';
   return { reply: `Let's arrange a callback instead. ${templates().window()}` };
 }
+// Service address step. Light validation only (a ZIP, or a house number followed by a street word); one re-ask, then the
+// conversation moves on whatever was sent, so a caller is never stuck here.
+const addressQuestion = () => 'What\'s the address for the visit? (street and zip, or reply "skip")';
+const addressRetry = () => `Sorry, I need a street and zip so ${solo() ? 'I' : 'we'} can find you, like "123 Main St, 30305". Or reply "skip".`;
+const SKIP_ADDRESS = /^(?:skip|no thanks?|not now|later|pass|i(?:'d| would) rather not(?: say)?|prefer not to say)[.!]?$/i;
+const looksLikeAddress = (t) => /\b\d{5}(?:-\d{4})?\b/.test(t) || (!t.includes('?') && /\b\d{1,6}[A-Za-z]?\s+(?:[NSEW]\.?\s+)?[A-Za-z0-9.'-]{2,}/.test(t));
+const addressText = (t) => clip(String(t || '').replace(/[\u0000-\u001F\u007F<>]/g, ' '), 200);
 function nextAfterNeed(lead) {
+  if (booking.cfg().askAddress && !lead.address && !lead.addressSkipped && !lead.addressAttempts) {
+    lead.step = 'address';
+    return { reply: addressQuestion() };
+  }
+  return nextAfterAddress(lead);
+}
+function nextAfterAddress(lead) {
   if (booking.cfg().booking) {
     if (isAppointments()) { lead.step = 'day'; return { reply: templates().day(lead.service) }; }
     const slots = booking.nextSlots(3);
@@ -227,6 +243,7 @@ function requestWithoutName(clean, name) {
 function currentPrompt(lead) {
   if (lead.step === 'name') return nameQuestion();
   if (lead.step === 'need') return templates().need(lead.name);
+  if (lead.step === 'address') return addressQuestion();
   if (lead.step === 'day') return templates().day(lead.service);
   if (lead.step === 'slot' && lead.offered?.length) return slotPrompt(lead.offered, lead);
   return templates().window();
@@ -276,6 +293,16 @@ async function handleReply(lead, text) {
       ? `Sorry, which ${trade().serviceWord || 'service'}? Reply with a number:\n${serviceMenu()}\nOr reply "callback".`
       : `Please briefly describe what you need, or reply "callback" to speak with the business.`);
     return nextAfterNeed(lead);
+  }
+  if (lead.step === 'address') {
+    if (SKIP_ADDRESS.test(clean)) { lead.addressSkipped = true; return nextAfterAddress(lead); }
+    const a = addressText(clean);
+    if (a && looksLikeAddress(a)) { lead.address = a; return nextAfterAddress(lead); }
+    lead.addressAttempts = (lead.addressAttempts || 0) + 1;
+    if (lead.addressAttempts < 2) return { reply: addressRetry() };
+    // One re-ask only: keep anything with substance (the owner sees exactly what was sent), otherwise move on without it.
+    if (a.length >= 5 && !ACK.test(a)) { lead.address = a; lead.addressUnchecked = true; } else lead.addressSkipped = true;
+    return nextAfterAddress(lead);
   }
   if (lead.step === 'day') {
     const pref = parseDay(clean);

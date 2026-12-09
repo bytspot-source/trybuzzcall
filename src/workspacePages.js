@@ -128,6 +128,7 @@ const settingsFields = [
   ['DEPOSIT_AMOUNT', 'Deposit amount (USD)', 'number'], ['SLOT_MINUTES', 'Appointment window (minutes)', 'number'],
   ['HOLD_MINUTES', 'Unpaid hold duration (minutes)', 'number'], ['BOOKING_LEAD_MINUTES', 'Minimum booking notice (minutes)', 'number'],
   ['BOOKING_LINK', 'External booking link', 'url', 'Use a full https:// address, or leave blank.'],
+  ['ASK_SERVICE_ADDRESS', 'Ask callers for the service address', 'askaddress', 'Texts ask where the visit is, and your alerts include a directions link. The default follows your business type.'],
 ];
 function settings({ shop = {}, values = {}, error, message } = {}) {
   const vendor = publicShop(shop);
@@ -137,6 +138,10 @@ function settings({ shop = {}, values = {}, error, message } = {}) {
     if (type === 'boolean') {
       const enabled = /^(1|true|on|yes)$/i.test(String(value));
       return `<label class="field" for="field-${name}">${esc(label)}<select id="field-${name}" name="${name}"${errorAttrs(error, name)}><option value="0"${enabled ? '' : ' selected'}>Off</option><option value="1"${enabled ? ' selected' : ''}>On</option></select></label>`;
+    }
+    if (type === 'askaddress') {
+      const v = String(value).trim();
+      return `<label class="field" for="field-${name}">${esc(label)}<select id="field-${name}" name="${name}"${errorAttrs(error, name, `${name}-hint`)}><option value=""${v === '' ? ' selected' : ''}>Default for my business type</option><option value="1"${v === '1' ? ' selected' : ''}>Yes, ask for the address</option><option value="0"${v === '0' ? ' selected' : ''}>No, never ask</option></select><small id="${name}-hint">${esc(hint)}</small></label>`;
     }
     if (type === 'textarea') return `<label class="field" for="field-${name}">${esc(label)}<textarea id="field-${name}" name="${name}"${errorAttrs(error, name, 'services-hint')}>${esc(value)}</textarea><small id="services-hint">${esc(hint)}</small></label>`;
     return input(name, label, value, { type, hint, error, required: name === 'BUSINESS_NAME', attrs: type === 'number' ? ` min="0" step="${name === 'DEPOSIT_AMOUNT' ? '0.01' : '1'}"` : '' });

@@ -3,6 +3,8 @@
 //   'appointments': name -> pick a service from the menu (+ notes) -> preferred day -> start times or callback -> deposit
 //   'jobs':         name -> describe the need -> next open windows or callback -> deposit
 // Wording fields are plain text dropped into agent.js templates. Braiders, plumbing and HVAC keep their original texts.
+// address: true = the trade goes to the customer, so the text conversation asks for the service address right after the
+// need (shop-location trades leave it off). A shop can override per line with ASK_SERVICE_ADDRESS (1 = ask, 0 = don't).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.BuzzTrades = factory();
@@ -51,28 +53,28 @@
       services: [['60-min massage', 60], ['90-min massage', 90], ['Deep tissue (60 min)', 60]], days: [1, 2, 3, 4, 5, 6], hours: '10:00-19:00', deposit: 25 },
 
     // ---- Home services (jobs) ----
-    plumbing: { label: 'Plumbing', short: 'Plumbing', group: 'home', flow: 'jobs', voice: 'we', noun: 'customer', promptLabel: 'plumber',
+    plumbing: { label: 'Plumbing', short: 'Plumbing', group: 'home', flow: 'jobs', address: true, voice: 'we', noun: 'customer', promptLabel: 'plumber',
       busy: "We're likely on a job", need: "What's going on - leak, clog, water heater, something else? Any active flooding?",
       windowQ: 'When\'s a good time for a callback today (e.g. "now", "after 3pm")?', doneWho: 'we', doneTail: 'If water is actively leaking, shut off your main valve.',
       onTheWay: 'when the tech is on the way', urgent: 'flood|burst|gas|no heat|smoke|sewage|' + BASE_URGENT,
       days: [1, 2, 3, 4, 5], hours: '08:00-17:00', deposit: 49, slotMinutes: 120 },
-    hvac: { label: 'HVAC (heating & cooling)', short: 'HVAC', group: 'home', flow: 'jobs', voice: 'we', noun: 'customer', promptLabel: 'hvac',
+    hvac: { label: 'HVAC (heating & cooling)', short: 'HVAC', group: 'home', flow: 'jobs', address: true, voice: 'we', noun: 'customer', promptLabel: 'hvac',
       busy: '', need: "What's happening - no cooling, no heat, noise, maintenance? Anyone vulnerable in the home?",
       doneWho: 'a tech', doneTail: 'Stay safe!', onTheWay: 'when the tech is on the way', urgent: 'flood|burst|gas|no heat|smoke|sewage|' + BASE_URGENT,
       days: [1, 2, 3, 4, 5], hours: '08:00-17:00', deposit: 49, slotMinutes: 120 },
-    electrical: { label: 'Electrician', short: 'Electrician', group: 'home', flow: 'jobs', voice: 'we', noun: 'customer', promptLabel: 'electrician',
+    electrical: { label: 'Electrician', short: 'Electrician', group: 'home', flow: 'jobs', address: true, voice: 'we', noun: 'customer', promptLabel: 'electrician',
       busy: "We're likely on a job", need: "What do you need - outlet or switch, lighting, panel, EV charger, something else? Anything sparking or without power?",
       doneWho: 'we', doneTail: 'If anything is sparking, smoking or smells like burning, stay clear of it.', onTheWay: 'when the electrician is on the way',
       urgent: 'spark|smok|burning|no power|outage|shock|' + BASE_URGENT, days: [1, 2, 3, 4, 5], hours: '08:00-17:00', deposit: 49, slotMinutes: 120 },
-    handyman: { label: 'Handyman', short: 'Handyman', group: 'home', flow: 'jobs', voice: 'we', noun: 'customer', promptLabel: 'handyman',
+    handyman: { label: 'Handyman', short: 'Handyman', group: 'home', flow: 'jobs', address: true, voice: 'we', noun: 'customer', promptLabel: 'handyman',
       busy: "We're likely on a job", need: 'What can we help with - repairs, mounting, assembly, drywall, something else? A quick description helps us plan.',
       doneWho: 'we', doneTail: '', onTheWay: 'when your handyman is on the way', urgent: "leak|flood|locked out|won'?t (lock|close)|broken (door|window|lock)|" + BASE_URGENT,
       days: [1, 2, 3, 4, 5, 6], hours: '08:00-18:00', deposit: 40, slotMinutes: 120 },
-    cleaning: { label: 'House cleaning', short: 'Cleaning', group: 'home', flow: 'jobs', voice: 'we', noun: 'customer', promptLabel: 'house cleaning',
+    cleaning: { label: 'House cleaning', short: 'Cleaning', group: 'home', flow: 'jobs', address: true, voice: 'we', noun: 'customer', promptLabel: 'house cleaning',
       busy: "We're probably mid-clean at a client's home", need: 'What kind of clean do you need - regular, deep clean, move-in/out? About how many bedrooms and baths?',
       doneWho: 'we', doneTail: '', onTheWay: 'when the cleaning crew is on the way', urgent: 'move.?out (today|tomorrow)|' + BASE_URGENT,
       days: [1, 2, 3, 4, 5, 6], hours: '08:00-17:00', deposit: 40, slotMinutes: 180 },
-    landscaping: { label: 'Landscaping & lawn care', short: 'Landscaping', group: 'home', flow: 'jobs', voice: 'we', noun: 'customer', promptLabel: 'landscaping',
+    landscaping: { label: 'Landscaping & lawn care', short: 'Landscaping', group: 'home', flow: 'jobs', address: true, voice: 'we', noun: 'customer', promptLabel: 'landscaping',
       busy: "We're probably out on a job", need: 'What do you need - mowing, cleanup, planting, tree work, something else? Roughly how big is the yard?',
       doneWho: 'we', doneTail: '', onTheWay: 'when the crew is on the way', urgent: 'tree (down|fell|fallen)|fallen tree|flood|' + BASE_URGENT,
       days: [1, 2, 3, 4, 5, 6], hours: '07:00-17:00', deposit: 40, slotMinutes: 120 },
@@ -82,8 +84,8 @@
       busy: "I'm probably mid-groom with a furry client", serviceWord: 'service', ask: 'What does your pet need?',
       notes: 'Add your pet\'s name, breed and size too (like "Max, doodle, 40 lbs").', dayWho: 'you and your pet',
       services: [['Full groom', 120], ['Bath & brush', 60], ['Nail trim', 30]], days: [2, 3, 4, 5, 6], hours: '08:00-17:00', deposit: 20, step: 30 },
-    mobile_detailing: { label: 'Mobile detailing', short: 'Mobile detailer', group: 'other', flow: 'jobs', voice: 'we', noun: 'customer', promptLabel: 'mobile auto detailing',
-      busy: "We're probably mid-detail on a car", need: 'What are you looking for - interior, exterior or a full detail? What kind of vehicle, and where is it parked (area or zip)?',
+    mobile_detailing: { label: 'Mobile detailing', short: 'Mobile detailer', group: 'other', flow: 'jobs', address: true, voice: 'we', noun: 'customer', promptLabel: 'mobile auto detailing',
+      busy: "We're probably mid-detail on a car", need: 'What are you looking for - interior, exterior or a full detail? What kind of vehicle?',
       doneWho: 'we', doneTail: '', onTheWay: 'when the detailer is on the way', urgent: BASE_URGENT,
       days: [1, 2, 3, 4, 5, 6], hours: '08:00-18:00', deposit: 30, slotMinutes: 180 },
     tutoring: { label: 'Tutor / lessons', short: 'Tutor', group: 'other', flow: 'appointments', voice: 'I', noun: 'student', pro: 'tutor', promptLabel: 'tutor',

@@ -36,6 +36,7 @@ function shop(trade = 'plumbing', overrides = {}) {
     BUSINESS_NAME: SHOP, BUSINESS_TYPE: trade, BUSINESS_TZ: 'UTC', OWNER_PHONE: OWNER,
     BUSINESS_DAYS: '0,1,2,3,4,5,6', BUSINESS_HOURS: '09:00-19:00', BOOKING_ENABLED: '0',
     DEPOSIT_ENABLED: '1', DEPOSIT_AMOUNT: '20', HOLD_MINUTES: '30', BOOKING_LEAD_MINUTES: '60',
+    ASK_SERVICE_ADDRESS: '0', // these tests cover the name -> need -> slot/callback core; the address step is in service-address.test.js
     ...overrides,
   });
 }

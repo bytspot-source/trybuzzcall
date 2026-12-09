@@ -9,7 +9,7 @@ const path = require('node:path');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'buzzcall-trades-'));
 const SHOP_KEYS = ['BUSINESS_TYPE', 'BUSINESS_FLOW', 'BUSINESS_TRADE_LABEL', 'VERTICAL', 'BUSINESS_VERTICAL', 'SERVICES', 'BUSINESS_HOURS', 'BUSINESS_DAYS',
-  'BOOKING_ENABLED', 'DEPOSIT_ENABLED', 'DEPOSIT_AMOUNT', 'SLOT_MINUTES', 'BOOKING_LINK', 'LEAD_FEE', 'BUSINESS_CITY', 'OPENAI_API_KEY', 'SLOT_STEP_MINUTES', 'HOLD_MINUTES', 'BOOKING_LEAD_MINUTES'];
+  'BOOKING_ENABLED', 'DEPOSIT_ENABLED', 'DEPOSIT_AMOUNT', 'SLOT_MINUTES', 'BOOKING_LINK', 'LEAD_FEE', 'BUSINESS_CITY', 'OPENAI_API_KEY', 'SLOT_STEP_MINUTES', 'HOLD_MINUTES', 'BOOKING_LEAD_MINUTES', 'ASK_SERVICE_ADDRESS'];
 Object.assign(process.env, { DATA_DIR: dir, TZ: 'UTC', BUSINESS_NAME: 'Acme', STRIPE_SECRET_KEY: '', DOTENV_CONFIG_PATH: '/nonexistent' });
 const T = require('../src/trades');
 const config = require('../src/config');
@@ -35,6 +35,7 @@ async function talk(lines) {
   }
   return { lead, out, last, replies: out.filter((x) => x.who === 'shop').map((x) => x.body) };
 }
+const ADDRESS_Q = 'What\'s the address for the visit? (street and zip, or reply "skip")';
 const COMPLIANCE = 'Reply STOP to opt out, HELP for help. Msg & data rates may apply.';
 
 test('catalog: required trades, valid flows and complete defaults', () => {
@@ -92,10 +93,11 @@ test('legacy BUSINESS_VERTICAL=plumber (and the default) keeps the exact plumbin
     const c = booking.cfg();
     assert.equal(c.vertical, 'home_services'); assert.equal(c.trade, 'plumbing');
     assert.deepEqual([c.open, c.close, c.amount, c.leadFee, c.slotMin], [480, 1020, 49, 12, 120]);
-    const r = await talk(['Dana', 'burst pipe in the basement', 'after 3pm']);
+    const r = await talk(['Dana', 'burst pipe in the basement', '12 Peach St, Atlanta 30303', 'after 3pm']);
     assert.deepEqual(r.replies, [
       `Hi, this is Acme. Sorry we missed your call! We're likely on a job. What's your name? ${COMPLIANCE}`,
       "Thanks Dana! What's going on - leak, clog, water heater, something else? Any active flooding?",
+      ADDRESS_Q,
       'Got it. When\'s a good time for a callback today (e.g. "now", "after 3pm")?',
       'Acme: Thanks Dana! Your callback request is saved.\nRequest: burst pipe in the basement\nPreferred time: after 3pm.\nThe business will need to confirm timing; this is not a booked appointment.',
     ]);
@@ -105,17 +107,18 @@ test('legacy BUSINESS_VERTICAL=plumber (and the default) keeps the exact plumbin
 
 test('legacy BUSINESS_VERTICAL=hvac keeps the exact HVAC texts; booking offers windows', async () => {
   shop({ BUSINESS_VERTICAL: 'hvac', BOOKING_ENABLED: '0' });
-  const r = await talk(['Lee', 'no heat at all', 'now']);
+  const r = await talk(['Lee', 'no heat at all', '12 Peach St, Atlanta 30303', 'now']);
   assert.deepEqual(r.replies, [
     `Hi, this is Acme. Sorry we missed your call! What's your name? ${COMPLIANCE}`,
     "Thanks Lee! What's happening - no cooling, no heat, noise, maintenance? Anyone vulnerable in the home?",
+    ADDRESS_Q,
     'Got it. When\'s a good time for a callback (e.g. "now", "after 3pm")?',
     'Acme: Thanks Lee! Your callback request is saved.\nRequest: no heat at all\nPreferred time: now.\nThe business will need to confirm timing; this is not a booked appointment.',
   ]);
   assert.equal(r.lead.urgent, true);
   shop({ BUSINESS_VERTICAL: 'hvac', BOOKING_ENABLED: '1', DEPOSIT_ENABLED: '0' });
-  const b = await talk(['Lee', 'tune-up', '1']);
-  assert.match(b.replies[2], /^Got it\. Next available times:\n1\) .+\n2\) .+\n3\) .+\nReply 1, 2 or 3 to book, or "callback" for a call instead\.$/);
+  const b = await talk(['Lee', 'tune-up', '12 Peach St, Atlanta 30303', '1']);
+  assert.match(b.replies[3], /^Got it\. Next available times:\n1\) .+\n2\) .+\n3\) .+\nReply 1, 2 or 3 to book, or "callback" for a call instead\.$/);
   assert.equal(b.last.booking.status, 'confirmed');
   assert.match(agent.texts.bookedNoDeposit('Lee', b.last.booking), /Acme will text when the tech is on the way\.$/);
 });
@@ -167,17 +170,18 @@ test('handyman (jobs): describe the need, urgent words, next windows, deposit, c
   const c = booking.cfg();
   assert.equal(c.flow, 'jobs'); assert.equal(c.vertical, 'home_services'); assert.equal(c.amount, 40); assert.equal(c.leadFee, 12);
   assert.deepEqual(c.services, []);
-  const r = await talk(['Chris', 'mount a TV and fix a broken door', '2']);
+  const r = await talk(['Chris', 'mount a TV and fix a broken door', '55 Oak Ave, Decatur 30030', '2']);
   assert.equal(r.replies[0], `Hi, this is Acme. Sorry we missed your call! We're likely on a job. What's your name? ${COMPLIANCE}`);
   assert.equal(r.replies[1], 'Thanks Chris! What can we help with - repairs, mounting, assembly, drywall, something else? A quick description helps us plan.');
-  assert.match(r.replies[2], /^Got it\. Next available times:\n1\) .+ \d+:\d\d (AM|PM)-\d+:\d\d (AM|PM)\n/);
+  assert.equal(r.replies[2], ADDRESS_Q);
+  assert.match(r.replies[3], /^Got it\. Next available times:\n1\) .+ \d+:\d\d (AM|PM)-\d+:\d\d (AM|PM)\n/);
   assert.equal(r.lead.urgent, true, 'broken door is urgent for a handyman');
   assert.equal(r.last.booking.amount, 40);
   assert.match(agent.texts.paid({ ...r.last.booking, name: 'Chris' }), /Acme will text when your handyman is on the way\.$/);
   assert.equal(agent.isUrgent("back door won't lock"), true);
-  const cb = await talk(['Chris', 'shelves', 'callback', 'after 5']);
+  const cb = await talk(['Chris', 'shelves', 'skip', 'callback', 'after 5']);
   assert.equal(cb.lead.urgent, false);
-  assert.equal(cb.replies[4], 'Acme: Thanks Chris! Your callback request is saved.\nRequest: shelves\nPreferred time: after 5.\nThe business will need to confirm timing; this is not a booked appointment.');
+  assert.equal(cb.replies[5], 'Acme: Thanks Chris! Your callback request is saved.\nRequest: shelves\nPreferred time: after 5.\nThe business will need to confirm timing; this is not a booked appointment.');
   assert.match(agent.systemPrompt(), /a local handyman business/);
   assert.match(agent.systemPrompt(), /No prices, no promises of arrival times\./);
 });
